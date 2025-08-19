@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Inventário Danilo</title>
+  <meta name="description" content="Inventário de objetos com fotos, busca e controle de estoque. Funciona 100% no navegador (IndexedDB)." />
+  <style>
+    :root{
+      --bg:#1b2b1b; --panel:#243524; --muted:#9ab09a; --text:#e8f0e8; --accent:#4cc9f0; --ok:#2dd4bf; --warn:#fde047; --danger:#ef4444;
+      --border:#2d4232; --shadow: 0 10px 25px rgba(0,0,0,.35);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0; font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,"Noto Sans",sans-serif; background:var(--bg); color:var(--text)}
+    .container{max-width:1200px;margin:0 auto;padding:24px}
+    header{display:flex;gap:16px;align-items:center;justify-content:space-between;margin-bottom:18px}
+    .title{display:flex;gap:12px;align-items:center}
+    .logo{width:40px;height:40px;border-radius:12px;background:radial-gradient(circle at 30% 30%, var(--accent), transparent 60%),
+      radial-gradient(circle at 70% 70%, var(--ok), transparent 60%), var(--panel); box-shadow:var(--shadow)}
+    h1{font-size:20px;margin:0}
+    .bar{display:flex;gap:10px;flex-wrap:wrap}
+    input[type="text"], input[type="number"], select, textarea{
+      background:#0e1620;border:1px solid var(--border);color:var(--text);border-radius:10px;padding:10px 12px; outline:none; min-width:0
+    }
+    input[type="file"]{color:var(--muted)}
+    textarea{resize:vertical; min-height:72px}
+    .btn{border:1px solid var(--border); background:#0f1722; color:var(--text); padding:10px 14px; border-radius:12px; cursor:pointer; transition:.2s; box-shadow:var(--shadow)}
+    .btn:hover{transform:translateY(-1px); background:#132132}
+    .btn.primary{background:linear-gradient(135deg, #2563eb, #0ea5e9); border-color:transparent}
+    .btn.ghost{background:transparent}
+    .btn.danger{background:#231214}
+    .btn.small{padding:6px 10px;border-radius:10px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:16px}
+    .card{background:rgba(36,53,36,.95); border:1px solid var(--border); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; box-shadow:var(--shadow)}
+    .thumb{position:relative; width:100%; aspect-ratio: 4/3; background:#0b0f14; display:flex; align-items:center; justify-content:center; overflow:hidden}
+    .thumb img{width:100%; height:100%; object-fit:cover}
+    .thumb .noimg{color:var(--muted); font-size:13px}
+    .card-body{padding:12px 14px; display:flex; flex-direction:column; gap:8px}
+    .meta{display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted)}
+    .qty{display:inline-flex; align-items:center; gap:6px; background:#0e1620; border:1px solid var(--border); padding:4px 8px; border-radius:10px}
+    .pill{background:#0e1620;border:1px solid var(--border); padding:4px 8px; border-radius:999px}
+    .actions{display:flex; gap:8px; margin-top:6px; flex-wrap:wrap}
+    .hidden{display:none}
+
+    .panel{background:rgba(36,53,36,.95); border:1px solid var(--border); border-radius:18px; padding:16px; box-shadow:var(--shadow); margin-bottom:18px}
+    .panel h2{margin:0 0 10px 0; font-size:16px}
+
+    .row{display:grid; grid-template-columns:1fr 1fr; gap:12px}
+    @media (max-width:760px){.row{grid-template-columns:1fr}}
+
+    .divider{height:1px;background:var(--border);margin:12px 0}
+    .muted{color:var(--muted); font-size:12px}
+
+    .toast{position:fixed; right:18px; bottom:18px; background:#0f1b29; border:1px solid var(--border); color:var(--text); padding:12px 14px; border-radius:12px; box-shadow:var(--shadow); opacity:0; transform:translateY(10px); transition:.25s}
+    .toast.show{opacity:1; transform:translateY(0)}
+
+    .toolbar{display:flex; gap:8px; flex-wrap:wrap}
+    .spacer{flex:1}
+    .count{font-size:12px;color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="title">
+        <div class="logo" aria-hidden="true"></div>
+        <div>
+          <h1>Inventário Danilo</h1>
+        </div>
+      </div>
+      <div class="bar">
+        <input id="q" type="text" placeholder="Pesquisar por nome, descrição ou pasta…" />
+        <button class="btn" id="clearSearch" title="Limpar pesquisa">Limpar</button>
+      </div>
+    </header>
+
+    <!-- Cadastro / Edição -->
+    <section class="panel" aria-label="Cadastro de itens">
+      <h2 id="formTitle">Adicionar novo item</h2>
+      <form id="itemForm">
+        <div class="row">
+          <div>
+            <label>Nome<br>
+              <input type="text" id="name" required placeholder="Ex.: Furadeira, Cabo HDMI…" />
+            </label>
+          </div>
+          <div>
+            <label>Quantidade<br>
+              <input type="number" id="quantity" min="0" step="1" value="1" />
+            </label>
+          </div>
+          <div>
+            <label>Peso (kg)<br>
+              <input type="number" id="weight" min="0" step="0.01" placeholder="Ex.: 2.5" />
+            </label>
+          </div>
+          <div>
+            <label>Pasta / Local<br>
+              <input type="text" id="folder" placeholder="Ex.: Ferramentas, Caixa 3, Armário A…" />
+            </label>
+          </div>
+          <div>
+            <label>Foto (opcional)<br>
+              <input type="file" id="photo" accept="image/*" />
+            </label>
+          </div>
+          <div style="grid-column:1/-1">
+            <label>Descrição<br>
+              <textarea id="description" placeholder="Observações, medidas, marca, estado…"></textarea>
+            </label>
+          </div>
+        </div>
+        <div class="toolbar" style="margin-top:12px">
+          <button class="btn primary" type="submit" id="saveBtn">Salvar item</button>
+          <button class="btn ghost hidden" type="button" id="cancelEdit">Cancelar edição</button>
+          <div class="spacer"></div>
+          <button class="btn" type="button" id="exportBtn" title="Exportar backup (.json)">Exportar</button>
+          <label class="btn" for="importInput" title="Importar backup (.json)">Importar</label>
+          <input id="importInput" type="file" accept="application/json" class="hidden" />
+        </div>
+      </form>
+    </section>
+
+    <!-- Lista / Cards -->
+    <section>
+      <div class="toolbar" style="margin: 0 0 10px 0">
+        <select id="folderFilter">
+          <option value="">Todas as pastas</option>
+        </select>
+        <div class="spacer"></div>
+        <span class="count" id="count"></span>
+      </div>
+      <div id="list" class="grid" aria-live="polite"></div>
+    </section>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+  // Mesmo código de antes, mas adicionado suporte ao campo "peso"
+
+  const idb = {
+    open(dbName, storeName){
+      return new Promise((resolve, reject)=>{
+        const req = indexedDB.open(dbName, 1)
+        req.onupgradeneeded = (e)=>{
+          const db = req.result
+          if(!db.objectStoreNames.contains(storeName)){
+            db.createObjectStore(storeName, { keyPath:'id' })
+          }
+        }
+        req.onsuccess = ()=> resolve({ db:req.result, storeName })
+        req.onerror = ()=> reject(req.error)
+      })
+    },
+    tx(db, storeName, mode='readonly'){
+      const tx = db.transaction(storeName, mode)
+      return tx.objectStore(storeName)
+    },
+    add(db, store, value){
+      return new Promise((resolve,reject)=>{
+        const req = idb.tx(db, store, 'readwrite').add(value)
+        req.onsuccess = ()=> resolve(value)
+        req.onerror = ()=> reject(req.error)
+      })
+    },
+    put(db, store, value){
+      return new Promise((resolve,reject)=>{
+        const req = idb.tx(db, store, 'readwrite').put(value)
+        req.onsuccess = ()=> resolve(value)
+        req.onerror = ()=> reject(req.error)
+      })
+    },
+    get(db, store, key){
+      return new Promise((resolve,reject)=>{
+        const req = idb.tx(db, store).get(key)
+        req.onsuccess = ()=> resolve(req.result)
+        req.onerror = ()=> reject(req.error)
+      })
+    },
+    getAll(db, store){
+      return new Promise((resolve,reject)=>{
+        const req = idb.tx(db, store).getAll()
+        req.onsuccess = ()=> resolve(req.result || [])
+        req.onerror = ()=> reject(req.error)
+      })
+    },
+    del(db, store, key){
+      return new Promise((resolve,reject)=>{
+        const req = idb.tx(db, store, 'readwrite').delete(key)
+        req.onsuccess = ()=> resolve()
+        req.onerror = ()=> reject(req.error)
+      })
+    }
+  }
+
+  const DB_NAME = 'inventoryDB';
+  const STORE = 'items';
+  let DB;
+  let EDIT_ID = null;
+  let ITEMS = [];
+
+  const el = (sel)=> document.querySelector(sel)
+  const toast = (msg)=>{
+    const t = el('#toast');
+    t.textContent = msg; t.classList.add('show');
+    setTimeout(()=> t.classList.remove('show'), 2200)
+  }
+
+  function renderList(){
+    const list = el('#list');
+    const q = el('#q').value.trim().toLowerCase();
+    const folderSel = el('#folderFilter').value;
+
+    const filtered = ITEMS.filter(it=>{
+      const hay = (it.name+" "+it.description+" "+(it.folder||'')).toLowerCase()
+      const okQ = q? hay.includes(q) : true
+      const okF = folderSel? (it.folder||'') === folderSel : true
+      return okQ && okF
+    })
+
+    el('#count').textContent = `${filtered.length} item(ns)`
+
+    list.innerHTML = ''
+    if(filtered.length === 0){
+      list.innerHTML = `<div class="muted">Nenhum item encontrado.</div>`
+      return
+    }
+
+    for(const it of filtered){
+      const card = document.createElement('div')
+      card.className = 'card'
+
+      const th = document.createElement('div')
+      th.className = 'thumb'
+      if(it.photo){
+        const img = document.createElement('img')
+        img.alt = `Foto de ${it.name}`
+        img.src = URL.createObjectURL(it.photo)
+        th.appendChild(img)
+      } else {
+        const no = document.createElement('div')
+        no.className = 'noimg'
+        no.textContent = 'Sem foto'
+        th.appendChild(no)
+      }
+
+      const body = document.createElement('div')
+      body.className = 'card-body'
+      const h3 = document.createElement('div')
+      h3.style.fontWeight = '600'
+      h3.textContent = it.name
+
+      const meta = document.createElement('div')
+      meta.className = 'meta'
+      if(it.quantity !== undefined && it.quantity !== null){
+        const qtty = document.createElement('div')
+        qtty.className = 'qty'
+        qtty.innerHTML = `Qtd: <strong>${it.quantity}</strong>`
+        meta.append(qtty)
+      }
+      if(it.weight){
+        const wt = document.createElement('div')
+        wt.className = 'qty'
+        wt.innerHTML = `Peso: <strong>${it.weight}kg</strong>`
+        meta.append(wt)
+      }
+      const fold = document.createElement('div')
+      fold.className = 'pill'
+      fold.textContent = (it.folder||'Sem pasta')
+      meta.append(fold)
+
+      const desc = document.createElement('div')
+      desc.className = 'muted'
+      desc.textContent = it.description || '—'
+
+      const actions = document.createElement('div')
+      actions.className = 'actions'
+
+      const btnEdit = document.createElement('button')
+      btnEdit.className = 'btn small'
+      btnEdit.textContent = 'Editar'
+      btnEdit.onclick = ()=> startEdit(it.id)
+
+      const btnDel = document.createElement('button')
+      btnDel.className = 'btn small danger'
+      btnDel.textContent = 'Excluir'
+      btnDel.onclick = ()=> deleteItem(it.id)
+
+      actions.append(btnEdit, btnDel)
+
+      body.append(h3, meta, desc, actions)
+      card.append(th, body)
+      list.appendChild(card)
+    }
+  }
+
+  function refreshFolderFilter(){
+    const sel = el('#folderFilter')
+    const folders = Array.from(new Set(ITEMS.map(i=> i.folder).filter(Boolean))).sort()
+    const cur = sel.value
+    sel.innerHTML = '<option value="">Todas as pastas</option>' + folders.map(f=>`<option value="${f}">${f}</option>`).join('')
+    if([...sel.options].some(o=>o.value===cur)) sel.value = cur
+  }
+
+  async function loadAll(){
+    ITEMS = await idb.getAll(DB.db, STORE)
+    renderList(); refreshFolderFilter();
+  }
+
+  async function saveItem(e){
+    e.preventDefault()
+    const name = el('#name').value.trim()
+    const description = el('#description').value.trim()
+    const folder = el('#folder').value.trim()
+    let quantity = parseInt(el('#quantity').value,10)
+    let weight = parseFloat(el('#weight').value)
+
+    if(!name) return toast('Informe um nome')
+    if(isNaN(quantity)) quantity = null
+    if(isNaN(weight)) weight = null
+
+    let photoBlob = null
+    const file = el('#photo').files[0]
+    if(file){
+      photoBlob = file
+    }
+
+    if(EDIT_ID){
+      const old = await idb.get(DB.db, STORE, EDIT_ID)
+      const data = { ...old, name, description, folder, quantity, weight }
+      if(file) data.photo = photoBlob
+      await idb.put(DB.db, STORE, data)
+      toast('Item atualizado')
+      EDIT_ID = null
+      el('#formTitle').textContent = 'Adicionar novo item'
+      el('#cancelEdit').classList.add('hidden')
+      el('#saveBtn').textContent = 'Salvar item'
+    } else {
+      const id = Date.now()
+      const data = { id, name, description, folder, quantity, weight, createdAt
